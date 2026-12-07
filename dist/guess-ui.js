@@ -7,6 +7,7 @@ const perGameLevel = { chain: 1, twenty: 1, fifteen: 1 };
 let game = "chain";
 let mode = "player";
 let state;
+let sealedAnswer = "";
 
 for (let level = 1; level <= 15; level++) {
   const option = document.createElement("option");
@@ -40,7 +41,7 @@ function render() {
 function complete(message, won) {
   state.over = true;
   $("guess-status").textContent = won ? "정답을 찾았어! 🎉" : "이번 판은 여기까지!";
-  $("guess-description").textContent = message;
+  $("guess-description").textContent = mode === "ai" && !won ? message + " 정답: " + sealedAnswer : message;
   render();
 }
 
@@ -65,11 +66,15 @@ function startGuess() {
   const limit = game === "fifteen" ? 15 : 20;
   state = { limit, turns: 0, over: false, secret: pickSecret(perGameLevel[game]), candidates: [...catalog], asked: new Set(), pending: null };
   $("guess-log").replaceChildren();
+  sealedAnswer = "";
+  $("secret-input").value = "";
+  $("secret-form").hidden = mode !== "ai";
+  $("guess-log").hidden = mode === "ai";
   $("question-input").value = "";
   $("question-feedback").textContent = "예·아니요로 답할 수 있는 질문을 해 줘.";
   $("guess-title").replaceChildren(document.createTextNode(game === "fifteen" ? "15고개 " : "스무고개 "), Object.assign(document.createElement("span"), { textContent: "한 판" }));
   $("player-controls").hidden = mode !== "player";
-  $("ai-controls").hidden = mode !== "ai";
+  $("ai-controls").hidden = true;
   $("mode-player").classList.toggle("active", mode === "player");
   $("mode-ai").classList.toggle("active", mode === "ai");
   $("mode-player").setAttribute("aria-pressed", String(mode === "player"));
@@ -80,12 +85,28 @@ function startGuess() {
     addLog("AI", "단어 하나를 정했어. 뭐든 물어봐!");
   } else {
     $("guess-status").textContent = "네가 정한 단어를 맞혀 볼게!";
-    $("guess-description").textContent = "목록에서 단어를 하나 고른 뒤 속으로만 생각해 줘.";
-    addLog("AI", "목록에서 단어 하나를 골라. 내 질문에 답해 줘!");
-    nextAiQuestion();
+    $("guess-description").textContent = "비밀 단어를 적고 시작하기를 눌러. AI는 네 대답만 보고 추리해.";
   }
   render();
 }
+
+$("secret-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (game === "chain" || mode !== "ai" || sealedAnswer) return;
+  const word = $("secret-input").value.trim().normalize("NFC");
+  if (!word) {
+    $("guess-description").textContent = "먼저 비밀 단어를 한 글자 이상 적어 줘.";
+    $("secret-input").focus();
+    return;
+  }
+  sealedAnswer = word;
+  $("secret-input").value = "";
+  $("secret-form").hidden = true;
+  $("guess-description").textContent = "비밀 단어를 정했어. 이제 질문에 답해 줘!";
+  $("guess-log").hidden = false;
+  $("ai-controls").hidden = false;
+  nextAiQuestion();
+});
 
 function setGame(next) {
   game = next;
@@ -140,6 +161,11 @@ for (const button of document.querySelectorAll("[data-answer]")) {
   button.addEventListener("click", () => {
     if (!state || state.over || mode !== "ai" || !state.pending) return;
     const answer = button.dataset.answer;
+    if (state.pending.kind === "guess" && answer !== "unknown" &&
+        (answer === "yes") !== (state.pending.item.name === sealedAnswer)) {
+      $("ai-feedback").textContent = "적어 둔 정답과 비교해서 다시 답해 줘.";
+      return;
+    }
     state.turns++;
     addLog("나", answer === "yes" ? "응, 맞아" : answer === "no" ? "아니야" : "모르겠어");
     if (state.pending.kind === "guess") {
