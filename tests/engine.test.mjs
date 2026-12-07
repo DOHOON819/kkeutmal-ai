@@ -36,3 +36,14 @@ test("higher word-chain difficulty chooses a less forgiving continuation", () =>
   assert.equal(chooseWord("사과", used, book, () => 0.5, 1), "과자");
   assert.equal(chooseWord("사과", used, book, () => 0.5, 15), "과일");
 });
+
+test("expert avoids a forced loss even when the trap allows fewer replies", () => {
+  const words = ["사과", "과일", "과자", "일몰", "자두", "자라", "두부", "라면"];
+  const book = createLexicon(words, ["과일"]);
+  assert.equal(chooseWord("사과", new Set(["사과"]), book, () => 0.5, 15), "과자");
+});
+
+test("expert spots a winning move outside the common list", () => {
+  const book = createLexicon(["사과", "과일", "일몰", "과녁"], ["과일"]);
+  assert.equal(chooseWord("사과", new Set(["사과"]), book, () => 0.2, 15), "과녁");
+});
