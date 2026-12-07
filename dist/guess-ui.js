@@ -1,4 +1,6 @@
-import { catalog, chooseQuestion, filterCandidates, interpretQuestion, pickSecret } from "./guess-engine.mjs";
+import { catalog, filterCandidates, interpretQuestion } from "./guess-engine.mjs";
+import { entries, dictionaryQuestion } from "./dictionary-game.mjs";
+let dictionary, byName, loading;
 
 const $ = (id) => document.getElementById(id);
 const tabs = [...document.querySelectorAll("[data-game]")];
@@ -49,7 +51,7 @@ function nextAiQuestion() {
   if (state.over) return;
   if (!remaining()) return complete("질문 횟수를 모두 썼어. 네가 이겼어!", false);
   if (!state.candidates.length) return complete("목록에서 맞는 단어를 찾지 못했어. 네가 이겼어!", false);
-  const question = chooseQuestion(state.candidates, state.asked, perGameLevel[game]);
+  const question = dictionaryQuestion(state.candidates, state.asked, perGameLevel[game]);
   if (state.candidates.length <= 2 || !question || remaining() === 1) {
     state.pending = { kind: "guess", item: state.candidates[0] };
     addLog("AI", `정답은 '${state.pending.item.name}'이야?`);
@@ -62,9 +64,26 @@ function nextAiQuestion() {
   render();
 }
 
-function startGuess() {
+async function startGuess() {
+  if (!dictionary) {
+    $("guess-status").textContent = "국어사전 명사를 불러오는 중…";
+    for (const id of ["player-controls","ai-controls","secret-form","guess-log"]) $(id).hidden = true;
+    try {
+      loading ||= fetch("./krdict.json").then(r=>{if(!r.ok) throw Error(); return r.json()}).then(rows=>{
+        dictionary = entries(rows,catalog);
+        byName = new Map(dictionary.map(x=>[x.name,x]));
+      });
+      await loading;
+    } catch {
+      loading = null;
+      $("guess-status").textContent = "사전을 불러오지 못했어. 다시 하기를 눌러 줘.";
+      return;
+    }
+    if(game === "chain") return;
+  }
   const limit = game === "fifteen" ? 15 : 20;
-  state = { limit, turns: 0, over: false, secret: pickSecret(perGameLevel[game]), candidates: [...catalog], asked: new Set(), pending: null };
+  const pool = dictionary.filter(x=>x.level<=perGameLevel[game]);
+  state = { limit, turns: 0, over: false, secret: pool[Math.floor(Math.random()*pool.length)], candidates: dictionary, asked: new Set(), pending: null };
   $("guess-log").replaceChildren();
   sealedAnswer = "";
   $("secret-input").value = "";
@@ -82,7 +101,7 @@ function startGuess() {
   if (mode === "player") {
     $("guess-status").textContent = "질문해서 정답을 찾아봐!";
     $("guess-description").textContent = `AI가 비밀 단어를 골랐어. ${limit}번 안에 맞혀 봐.`;
-    addLog("AI", "단어 하나를 정했어. 뭐든 물어봐!");
+    addLog("AI", "사전에서 명사를 골랐어. ‘뜻풀이 힌트’도 물어볼 수 있어!");
   } else {
     $("guess-status").textContent = "네가 정한 단어를 맞혀 볼게!";
     $("guess-description").textContent = "비밀 단어를 적고 시작하기를 눌러. AI는 네 대답만 보고 추리해.";
@@ -97,6 +116,10 @@ $("secret-form").addEventListener("submit", (event) => {
   if (!word) {
     $("guess-description").textContent = "먼저 비밀 단어를 한 글자 이상 적어 줘.";
     $("secret-input").focus();
+    return;
+  }
+  if (!byName.has(word)) {
+    $("guess-description").textContent = "이 사전의 한글 명사에서 찾지 못했어. 다른 단어를 적어 줘.";
     return;
   }
   sealedAnswer = word;
@@ -136,7 +159,21 @@ $("question-form").addEventListener("submit", (event) => {
   if (!state || state.over || mode !== "player") return;
   const text = $("question-input").value.trim();
   if (!text) return;
-  const result = interpretQuestion(text, state.secret);
+  if (!text.startsWith("정답") && /뜻풀이|뜻이 뭐|힌트|몇\s*글자|첫\s*글자/.test(text)) {
+    addLog("AI", /몇\s*글자/.test(text) ? `${state.secret.name.length}글자야.` :
+      /첫\s*글자/.test(text) ? `‘${state.secret.name[0]}’로 시작해.` :
+      state.secret.meaning.replaceAll(state.secret.name,"○○"));
+    $("question-input").value = "";
+    return;
+  }
+  const guess = text.replace(/^정답\s*[:：]?\s*/, "").trim().normalize("NFC");
+  const result = byName.has(guess) || /^정답/.test(text)
+    ? { understood:true, kind:"guess", correct:guess===state.secret.name, answer:guess===state.secret.name }
+    : interpretQuestion(text,state.secret);
+  if (result.kind==="question" && !state.secret.tags.size) {
+    $("question-feedback").textContent = "이 단어는 그 속성을 확인하기 어려워. 뜻풀이 힌트를 써 봐!";
+    return;
+  }
   if (!result.understood) {
     $("question-feedback").textContent = "그 질문은 아직 잘 모르겠어. 아래 예시처럼 물어봐 줘!";
     return;
@@ -179,7 +216,7 @@ for (const button of document.querySelectorAll("[data-answer]")) {
   });
 }
 
-const suggestions = ["동물이야?", "먹을 수 있어?", "식물이야?", "물건이야?", "전기를 사용해?"];
+const suggestions = ["뜻풀이 힌트", "몇 글자야?", "첫 글자 힌트", "동물이야?"];
 for (const suggestion of suggestions) {
   const button = document.createElement("button");
   button.type = "button";
@@ -187,5 +224,5 @@ for (const suggestion of suggestions) {
   button.addEventListener("click", () => { $("question-input").value = suggestion; $("question-input").focus(); });
   $("question-suggestions").append(button);
 }
-$("catalog-list").textContent = catalog.map((item) => item.name).join(" · ");
+$("catalog-list").textContent = "국립국어원 한국어기초사전에 실린 한글 명사를 사용해. 예: 강아지, 연필, 횡단보도.";
 setGame("chain");
