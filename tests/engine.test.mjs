@@ -28,3 +28,11 @@ test("AI picks an unused valid continuation, or admits defeat", () => {
   used.add("과일");
   assert.equal(chooseWord("사과", used, lexicon, () => 0.5), null);
 });
+
+test("higher word-chain difficulty chooses a less forgiving continuation", () => {
+  const words = ["사과", "과자", "과일", "자라", "자동", "자전", "자취", "일기"];
+  const book = createLexicon(words, words);
+  const used = new Set(["사과"]);
+  assert.equal(chooseWord("사과", used, book, () => 0.5, 1), "과자");
+  assert.equal(chooseWord("사과", used, book, () => 0.5, 15), "과일");
+});

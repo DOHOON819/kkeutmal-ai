@@ -41,3 +41,22 @@ test("AI uses yes/no answers to narrow candidates without seeing the secret", ()
   }
   assert.equal(solved, true);
 });
+
+test("highest-level AI can infer each catalog answer within 15 turns", () => {
+  for (const secret of catalog) {
+    let candidates = [...catalog];
+    const asked = new Set();
+    let solved = false;
+    for (let turn = 0; turn < 15; turn++) {
+      const q = chooseQuestion(candidates, asked, 15);
+      if (!q || candidates.length <= 2 || turn === 14) {
+        if (candidates[0]?.name === secret.name) { solved = true; break; }
+        candidates = candidates.slice(1);
+      } else {
+        asked.add(q.id);
+        candidates = filterCandidates(candidates, q, q.test(secret) ? "yes" : "no");
+      }
+    }
+    assert.equal(solved, true, `Could not guess ${secret.name}`);
+  }
+});
