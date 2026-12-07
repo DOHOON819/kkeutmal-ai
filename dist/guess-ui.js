@@ -1,5 +1,6 @@
-import { catalog, filterCandidates, interpretQuestion } from "./guess-engine.mjs";
-import { entries, dictionaryQuestion } from "./dictionary-game.mjs";
+import { catalog, interpretQuestion } from "./guess-engine.mjs";
+import { entries } from "./dictionary-game.mjs";
+import { modelTurn } from "./model-turn.mjs";
 let dictionary, byName, loading;
 
 const $ = (id) => document.getElementById(id);
@@ -37,7 +38,7 @@ function render() {
   $("question-input").disabled = state.over;
   $("question-send").disabled = state.over;
   $("show-answer").disabled = state.over;
-  for (const button of document.querySelectorAll("[data-answer]")) button.disabled = state.over;
+  for (const button of document.querySelectorAll("[data-answer]")) button.disabled = state.over || !state.pending;
 }
 
 function complete(message, won) {
@@ -47,24 +48,32 @@ function complete(message, won) {
   render();
 }
 
-function nextAiQuestion() {
-  if (state.over) return;
+async function nextAiQuestion() {
+  if (state.over || state.busy || state.pending) return;
+  $("model-retry").hidden = true;
   if (!remaining()) return complete("질문 횟수를 모두 썼어. 네가 이겼어!", false);
-  if (!state.candidates.length) return complete("목록에서 맞는 단어를 찾지 못했어. 네가 이겼어!", false);
-  const question = dictionaryQuestion(state.candidates, state.asked, perGameLevel[game]);
-  if (state.candidates.length <= 2 || !question || remaining() === 1) {
-    state.pending = { kind: "guess", item: state.candidates[0] };
-    addLog("AI", `정답은 '${state.pending.item.name}'이야?`);
-  } else {
-    state.pending = { kind: "question", question };
-    state.asked.add(question.id);
-    addLog("AI", question.text);
-  }
-  $("ai-feedback").textContent = "네가 생각한 단어를 기준으로 답해 줘.";
+  const round=state, active=()=>round===state && game!=="chain" && mode==="ai";
+  round.busy=true;
   render();
+  $("ai-feedback").textContent="AI가 다음 질문을 생각 중이야…";
+  try {
+    const turn=await modelTurn(round.history,remaining(),perGameLevel[game],w=>byName.has(w),
+      msg=>{if(active()) $("ai-feedback").textContent=msg});
+    if(!active()) return;
+    state.pending=turn;
+    addLog("AI",turn.text);
+    $("ai-feedback").textContent="네 비밀 단어를 기준으로 답해 줘.";
+  } catch(e) {
+    if(active()) {
+      $("ai-feedback").textContent="AI 준비 또는 생성 실패: "+e.message;
+      $("model-retry").hidden=false;
+    }
+  } finally {round.busy=false;if(active()) render();}
 }
+$("model-retry").addEventListener("click",nextAiQuestion);
 
 async function startGuess() {
+  $("model-retry").hidden = true;
   if (!dictionary) {
     $("guess-status").textContent = "국어사전 명사를 불러오는 중…";
     for (const id of ["player-controls","ai-controls","secret-form","guess-log"]) $(id).hidden = true;
@@ -83,7 +92,7 @@ async function startGuess() {
   }
   const limit = game === "fifteen" ? 15 : 20;
   const pool = dictionary.filter(x=>x.level<=perGameLevel[game]);
-  state = { limit, turns: 0, over: false, secret: pool[Math.floor(Math.random()*pool.length)], candidates: dictionary, asked: new Set(), pending: null };
+  state = { limit, turns: 0, over: false, secret: pool[Math.floor(Math.random()*pool.length)], history:[], pending: null };
   $("guess-log").replaceChildren();
   sealedAnswer = "";
   $("secret-input").value = "";
@@ -104,7 +113,7 @@ async function startGuess() {
     addLog("AI", "사전에서 명사를 골랐어. ‘뜻풀이 힌트’도 물어볼 수 있어!");
   } else {
     $("guess-status").textContent = "네가 정한 단어를 맞혀 볼게!";
-    $("guess-description").textContent = "비밀 단어를 적고 시작하기를 눌러. AI는 네 대답만 보고 추리해.";
+    $("guess-description").textContent = "시작하면 처음 한 번 약 1GB의 무료 AI 모델을 받아. Wi-Fi와 WebGPU 지원 브라우저가 필요해. 정답은 모델에 전달하지 않아.";
   }
   render();
 }
@@ -204,12 +213,10 @@ for (const button of document.querySelectorAll("[data-answer]")) {
       return;
     }
     state.turns++;
+    state.history.push([state.pending.text, {yes:"응",no:"아니",unknown:"모르겠어"}[answer]]);
     addLog("나", answer === "yes" ? "응, 맞아" : answer === "no" ? "아니야" : "모르겠어");
     if (state.pending.kind === "guess") {
       if (answer === "yes") return complete(`내가 '${state.pending.item.name}'을 맞혔어!`, true);
-      if (answer === "no") state.candidates = state.candidates.filter((item) => item.name !== state.pending.item.name);
-    } else {
-      state.candidates = filterCandidates(state.candidates, state.pending.question, answer);
     }
     state.pending = null;
     nextAiQuestion();

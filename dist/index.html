@@ -77,6 +77,7 @@
             <button class="send-button" type="submit">시작하기</button>
           </form>
           <div class="guess-log" id="guess-log" aria-live="polite"></div>
+          <button type="button" class="reset-button" id="model-retry" hidden>AI 다시 시도</button>
           <div id="player-controls"><form id="question-form" class="composer"><label class="sr-only" for="question-input">질문 또는 정답</label><input id="question-input" type="text" maxlength="100" autocomplete="off" placeholder="예: 동물이야? / 정답: 사자" /><button class="send-button" type="submit" id="question-send">보내기 <span aria-hidden="true">✦</span></button></form><p id="question-feedback" class="feedback guess-feedback" role="status">예·아니요로 답할 수 있는 질문을 해 줘.</p><div id="question-suggestions" class="suggestions"></div><button class="text-button" type="button" id="show-answer">정답 보기</button></div>
           <div id="ai-controls" hidden><div class="answer-buttons" id="answer-buttons"><button type="button" data-answer="yes">응, 맞아</button><button type="button" data-answer="no">아니야</button><button type="button" data-answer="unknown">모르겠어</button></div><p class="feedback guess-feedback" id="ai-feedback">아래 목록에서 단어 하나를 속으로 골라 줘.</p><details class="catalog"><summary>AI가 아는 단어 목록 보기</summary><p id="catalog-list"></p></details></div>
         </div>
