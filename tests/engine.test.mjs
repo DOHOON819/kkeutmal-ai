@@ -1,0 +1,30 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { chooseWord, createLexicon, initialForms, validateWord } from "../dist/engine.mjs";
+
+const lexicon = createLexicon(["사과", "과일", "일기", "기차", "차례", "역사", "능력", "노래", "라면", "면도", "도마"], ["사과", "과일", "일기", "기차", "차례", "역사", "능력", "노래", "라면", "면도", "도마"]);
+
+test("accepts Korean initial-sound transformations", () => {
+  assert.deepEqual(initialForms("력"), ["력", "역"]);
+  assert.deepEqual(initialForms("라"), ["라", "나"]);
+  assert.deepEqual(initialForms("녀"), ["녀", "여"]);
+  assert.deepEqual(initialForms("과"), ["과"]);
+  assert.equal(validateWord("역사", "능력", new Set(["능력"]), lexicon).ok, true);
+});
+
+test("rejects invalid, repeated, unknown or incorrectly linked words", () => {
+  assert.equal(validateWord("a", "사과", new Set(), lexicon).ok, false);
+  assert.equal(validateWord("기차", "사과", new Set(), lexicon).ok, false);
+  assert.equal(validateWord("과일", "사과", new Set(["과일"]), lexicon).ok, false);
+  assert.equal(validateWord("과가가", "사과", new Set(), lexicon).ok, false);
+  assert.equal(validateWord("과일", "사과", new Set(), lexicon).ok, true);
+});
+
+test("AI picks an unused valid continuation, or admits defeat", () => {
+  const used = new Set(["사과"]);
+  const chosen = chooseWord("사과", used, lexicon, () => 0.5);
+  assert.equal(chosen, "과일");
+  assert.equal(validateWord(chosen, "사과", used, lexicon).ok, true);
+  used.add("과일");
+  assert.equal(chooseWord("사과", used, lexicon, () => 0.5), null);
+});
